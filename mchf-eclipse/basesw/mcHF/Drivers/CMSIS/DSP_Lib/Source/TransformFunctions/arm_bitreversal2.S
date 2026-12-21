@@ -84,6 +84,8 @@
 
 #if defined(ARM_MATH_CM0) || defined(ARM_MATH_CM0PLUS)
 
+	.thumb_func
+	.type    arm_bitreversal_32, %function
 arm_bitreversal_32 PROC
 	ADDS     r3,r1,#1
 	PUSH     {r4-r6}
@@ -109,8 +111,9 @@ arm_bitreversal_32_0 LABEL
 	BX       lr
 	ENDP
 
-arm_bitreversal_16 PROC
-	ADDS     r3,r1,#1
+	.thumb_func
+	.type    arm_bitreversal_16, %function
+arm_bitreversal_16 PROC	ADDS     r3,r1,#1
 	PUSH     {r4-r6}
 	ADDS     r1,r2,#0
 	LSRS     r3,r3,#1
@@ -134,6 +137,8 @@ arm_bitreversal_16_0 LABEL
 
 #else
 
+	.thumb_func
+	.type    arm_bitreversal_32, %function
 arm_bitreversal_32 PROC
 	ADDS     r3,r1,#1
 	CMP      r3,#1
@@ -174,6 +179,8 @@ arm_bitreversal_32_0 LABEL       ;/* loop unrolled by 2 */
 	BX       lr
 	ENDP
 
+	.thumb_func
+	.type    arm_bitreversal_16, %function
 arm_bitreversal_16 PROC
 	ADDS     r3,r1,#1
 	CMP      r3,#1

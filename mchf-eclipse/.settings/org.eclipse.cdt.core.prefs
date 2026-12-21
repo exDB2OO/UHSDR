@@ -1,4 +1,17 @@
+doxygen/doxygen_new_line_after_brief=true
+doxygen/doxygen_use_brief_tag=false
+doxygen/doxygen_use_javadoc_tags=true
+doxygen/doxygen_use_pre_tag=false
+doxygen/doxygen_use_structural_commands=false
 eclipse.preferences.version=1
+environment/project/com.st.stm32cube.ide.mcu.gnu.managedbuild.toolchain.base.361352921/PATH/delimiter=;
+environment/project/com.st.stm32cube.ide.mcu.gnu.managedbuild.toolchain.base.361352921/PATH/operation=replace
+environment/project/com.st.stm32cube.ide.mcu.gnu.managedbuild.toolchain.base.361352921/PATH/value=C\:\\Users\\pi\\AppData\\Local\\Programs\\Python\\Python312;C\:\\msys64\\usr\\bin;C\:\\ST\\STM32CubeIDE_1.16.1\\STM32CubeIDE\\plugins\\com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.14.3.rel1.win32_1.0.100.202602081740\\tools\\bin;C\:\\ST\\STM32CubeIDE_1.16.1\\STM32CubeIDE\\plugins\\com.st.stm32cube.ide.mcu.externaltools.make.win32_2.2.300.202611051312\\tools\\bin;C\:\\ST\\STM32CubeIDE_1.16.1\\STM32CubeIDE\\plugins\\com.st.stm32cube.ide.mcu.externaltools.cmake.win32_1.1.300.202609180852\\tools\\bin;C\:\\ST\\STM32CubeIDE_1.16.1\\STM32CubeIDE\\plugins\\com.st.stm32cube.ide.mcu.externaltools.ninja.win32_1.1.200.202606260906\\tools\\bin;C\:/ST/STM32CubeIDE_1.16.1/STM32CubeIDE//plugins/com.st.stm32cube.ide.jre.win64_3.4.400.202609081039/jre/bin/server;C\:/ST/STM32CubeIDE_1.16.1/STM32CubeIDE//plugins/com.st.stm32cube.ide.jre.win64_3.4.400.202609081039/jre/bin;C\:\\WINDOWS\\system32;C\:\\WINDOWS;C\:\\WINDOWS\\System32\\Wbem;C\:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\;C\:\\WINDOWS\\System32\\OpenSSH\\;;C\:\\Program Files (x86)\\NTP\\bin;C\:\\Users\\pi\\AppData\\Local\\Microsoft\\WindowsApps;C\:\\Users\\pi\\AppData\\Local\\GitHubDesktop\\bin;C\:\\ST\\STM32CubeIDE_1.16.1\\STM32CubeIDE;${PATH}
+environment/project/com.st.stm32cube.ide.mcu.gnu.managedbuild.toolchain.base.361352921/TRX-NAME/delimiter=;
+environment/project/com.st.stm32cube.ide.mcu.gnu.managedbuild.toolchain.base.361352921/TRX-NAME/operation=append
+environment/project/com.st.stm32cube.ide.mcu.gnu.managedbuild.toolchain.base.361352921/TRX-NAME/value=mcHF-DB2OO
+environment/project/com.st.stm32cube.ide.mcu.gnu.managedbuild.toolchain.base.361352921/append=true
+environment/project/com.st.stm32cube.ide.mcu.gnu.managedbuild.toolchain.base.361352921/appendContributed=true
 org.eclipse.cdt.core.formatter.alignment_for_arguments_in_method_invocation=16
 org.eclipse.cdt.core.formatter.alignment_for_assignment=16
 org.eclipse.cdt.core.formatter.alignment_for_base_clause_in_type_declaration=80
