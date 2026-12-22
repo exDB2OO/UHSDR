@@ -22,6 +22,7 @@
 #include "audio_driver.h"
 #include "radio_management.h"
 #include "config_storage.h"
+#include "cat_ts2000.h"
 
 uint8_t limit_4bits(uint32_t in)
 {
@@ -1011,6 +1012,300 @@ bool CatDriver_CloneInStart()
 }
 
 
+/*
+ * Kenwood TS-2000 ASCII protocol, in addition to the FT-817 binary protocol.
+ *
+ * Both protocols share the same USB CDC port and are told apart per command:
+ * a TS-2000 command starts with two upper case letters and ends with ';'
+ * (e.g. "FA;" or "MD2;"). An FT-817 frame always has 5 bytes and is
+ * binary. Set CAT_TS2000_ENABLE to 0 to get the pure FT-817 behaviour back.
+ */
+#ifndef CAT_TS2000_ENABLE
+#define CAT_TS2000_ENABLE 1
+#endif
+
+#if CAT_TS2000_ENABLE
+
+static uint32_t CatDriver_Ts2000_Fdelta(void)
+{
+    // same logic as in FT817_SET_FREQ / FT817_GET_FREQ:
+    // in digital IQ mode the translated frequency is reported
+    return (ts.xlat == 0 && ts.tx_audio_source == TX_AUDIO_DIGIQ) ? AudioDriver_GetTranslateFreq() : 0;
+}
+
+/**
+ * @brief tells which VFO currently owns the "live" frequency df.tune_new
+ * Normally that is the active VFO. While transmitting in split mode df.tune_new
+ * holds the TX VFO (the one not active) and the RX frequency is parked in its
+ * VFO register (see RadioManagement_SwitchTxRx).
+ * @return true if VFO B owns df.tune_new
+ */
+static bool CatDriver_Ts2000_LiveIsVfoB(void)
+{
+    const bool active_is_b = (is_vfo_b() != 0);        // normalize, bool may be a plain int
+    return (ts.txrx_mode == TRX_MODE_TX && is_splitmode() != 0) ? !active_is_b : active_is_b;
+}
+
+static uint32_t CatDriver_Ts2000_GetFreqHz(bool vfo_b)
+{
+    uint32_t dial = (vfo_b == CatDriver_Ts2000_LiveIsVfoB())
+            ? df.tune_new
+            : vfo[vfo_b ? VFO_B : VFO_A].band[ts.band->band_mode].dial_value;
+    return dial + CatDriver_Ts2000_Fdelta();
+}
+
+static void CatDriver_Ts2000_SetFreqHz(bool vfo_b, uint32_t hz)
+{
+    uint32_t dial = hz - CatDriver_Ts2000_Fdelta();
+    if (vfo_b == CatDriver_Ts2000_LiveIsVfoB())
+    {
+        df.tune_new = dial;
+        if(ts.flags1 & FLAGS1_CAT_IN_SANDBOX)           // if running in sandbox store active band
+        {
+            ts.cat_band_index = ts.band->band_mode;
+        }
+    }
+    else
+    {
+        // not the live VFO: write its register, RadioManagement_SwitchTxRx and
+        // RadioManagement_ToggleVfoAB pick the value up from there (e.g. TX VFO in split)
+        vfo[vfo_b ? VFO_B : VFO_A].band[ts.band->band_mode].dial_value = dial;
+    }
+}
+
+static char CatDriver_Ts2000_GetMode(void)
+{
+    char md;
+    switch(ts.dmod_mode)
+    {
+    case DEMOD_LSB:
+        md = '1';
+        break;
+    case DEMOD_USB:
+        md = '2';
+        break;
+    case DEMOD_CW:
+        md = ts.cw_lsb ? '7' : '3';      // CW-R if CW in LSB
+        break;
+    case DEMOD_SAM:
+    case DEMOD_AM:
+        md = '5';
+        break;
+    case DEMOD_FM:
+        md = '4';
+        break;
+    default:
+        md = '2';                        // same as FT-817 emulation: report USB
+    }
+    return md;
+}
+
+static bool CatDriver_Ts2000_SetMode(char md)
+{
+    uint8_t new_mode = ts.dmod_mode;
+    bool new_cwlsb = ts.cw_lsb;
+    uint32_t new_fmdev5khz = RadioManagement_FmDevIs5khz();
+
+    switch (md)
+    {
+    case '1': // LSB
+    case '9': // FSK-R, closest we have
+    case 'C': // sent by Hamlib for PKTLSB
+        new_mode = DEMOD_LSB;
+        break;
+    case '2': // USB
+    case '6': // FSK, closest we have
+    case 'D': // sent by Hamlib for PKTUSB
+        new_mode = DEMOD_USB;
+        break;
+    case '3': // CW
+        new_cwlsb = false;
+        new_mode = DEMOD_CW;
+        break;
+    case '7': // CW-R
+        new_cwlsb = true;
+        new_mode = DEMOD_CW;
+        break;
+    case '4': // FM
+        new_fmdev5khz = true;
+        new_mode = DEMOD_FM;
+        break;
+    case '5': // AM
+        new_mode = DEMOD_AM;
+        break;
+    default:
+        return false;
+    }
+
+    if  (new_mode != ts.dmod_mode || new_cwlsb != ts.cw_lsb || new_fmdev5khz != RadioManagement_FmDevIs5khz() )
+    {
+        if(ts.flags1 & FLAGS1_CAT_IN_SANDBOX)           // if running in sandbox store active band
+        {
+            ts.cat_band_index = ts.band->band_mode;
+        }
+        RadioManagement_FmDevSet5khz(new_fmdev5khz);
+        ts.cw_lsb = new_cwlsb;
+        RadioManagement_SetDemodMode(new_mode);
+        UiDriver_UpdateDisplayAfterParamChange();
+    }
+    return true;
+}
+
+static bool CatDriver_Ts2000_GetTx(void)
+{
+    return ts.txrx_mode == TRX_MODE_TX;
+}
+
+static void CatDriver_Ts2000_SetTx(bool on)
+{
+    CatDriver_CatEnableTX(on);
+}
+
+static bool CatDriver_Ts2000_GetVfoB(void)
+{
+    return is_vfo_b() != 0;
+}
+
+static void CatDriver_Ts2000_SetVfoB(bool vfo_b)
+{
+    if ((is_vfo_b() != 0) != (vfo_b != 0))
+    {
+        UiAction_ToggleVfoAB();
+    }
+}
+
+static bool CatDriver_Ts2000_GetSplit(void)
+{
+    return is_splitmode() != 0;
+}
+
+static void CatDriver_Ts2000_SetSplit(bool on)
+{
+    UiDriver_SetSplitMode(on);
+}
+
+static const Ts2000_Ops ts2000_ops =
+{
+    .get_freq_hz = CatDriver_Ts2000_GetFreqHz,
+    .set_freq_hz = CatDriver_Ts2000_SetFreqHz,
+    .get_mode    = CatDriver_Ts2000_GetMode,
+    .set_mode    = CatDriver_Ts2000_SetMode,
+    .get_tx      = CatDriver_Ts2000_GetTx,
+    .set_tx      = CatDriver_Ts2000_SetTx,
+    .get_vfo_b   = CatDriver_Ts2000_GetVfoB,
+    .set_vfo_b   = CatDriver_Ts2000_SetVfoB,
+    .get_split   = CatDriver_Ts2000_GetSplit,
+    .set_split   = CatDriver_Ts2000_SetSplit,
+};
+
+/**
+ * @brief looks at the oldest data in the CAT buffer and, if it is a complete TS-2000 command, removes it
+ * @param cmd receives the command including the terminating ';'
+ * @return length of the command, 0 if more data is needed, -1 if the data is not a TS-2000 command
+ */
+static int CatDriver_Ts2000_Extract(char* cmd, size_t cmdmax)
+{
+    int retval = -1;
+    uint32_t avail = CatDriver_InterfaceBufferHasData();
+
+    if (avail > 0)
+    {
+        uint8_t c0 = cat_buffer[cat_tail];
+        if (c0 >= 'A' && c0 <= 'Z')
+        {
+            if (avail < 2)
+            {
+                retval = 0;
+            }
+            else
+            {
+                uint8_t c1 = cat_buffer[(cat_tail + 1) % CAT_BUFFER_SIZE];
+                if (c1 >= 'A' && c1 <= 'Z')
+                {
+                    retval = 0; // until proven otherwise we wait for more data
+                    for (uint32_t i = 0; i < avail && i < cmdmax; i++)
+                    {
+                        uint8_t c = cat_buffer[(cat_tail + i) % CAT_BUFFER_SIZE];
+                        if (c == ';')
+                        {
+                            for (uint32_t j = 0; j <= i; j++)
+                            {
+                                uint8_t d;
+                                cat_buffer_remove(&d);
+                                cmd[j] = (char)d;
+                            }
+                            retval = (int)(i + 1);
+                            break;
+                        }
+                        else if (c < 0x20 || c > 0x7E)
+                        {
+                            retval = -1;    // binary data, this is not TS-2000
+                            break;
+                        }
+                    }
+                    if (retval == 0 && avail >= cmdmax)
+                    {
+                        retval = -1;        // too long for any command we know
+                    }
+                }
+            }
+        }
+    }
+    return retval;
+}
+
+/**
+ * @brief handles all complete TS-2000 commands at the front of the CAT buffer
+ * @return number of commands handled, or 0 if more data is needed, or -1 if next data is not TS-2000
+ */
+static int CatDriver_Ts2000_Poll(void)
+{
+    char cmd[TS2000_MAX_CMD];
+    char out[2 * TS2000_MAX_RESP];
+    size_t outlen = 0;
+    int handled = 0;
+    int r;
+
+    while ((r = CatDriver_Ts2000_Extract(cmd, sizeof(cmd))) > 0)
+    {
+        if (sizeof(out) - outlen < TS2000_MAX_RESP)
+        {
+            CatDriver_InterfaceBufferPutData((uint8_t*)out, outlen);
+            outlen = 0;
+        }
+        outlen += Ts2000_Process(&ts2000_ops, cmd, (size_t)r, &out[outlen], sizeof(out) - outlen);
+        handled++;
+    }
+    if (outlen > 0)
+    {
+        // all answers of one burst go out in one USB transfer
+        CatDriver_InterfaceBufferPutData((uint8_t*)out, outlen);
+    }
+    return handled > 0 ? handled : r;
+}
+
+#endif // CAT_TS2000_ENABLE
+
+/**
+ * @brief provides the next 5 byte FT-817 frame in ft817.req.
+ * TS-2000 commands found on the way are handled and answered here.
+ */
+static bool CatDriver_FetchFt817Frame(void)
+{
+#if CAT_TS2000_ENABLE
+    int r;
+    while ((r = CatDriver_Ts2000_Poll()) > 0)
+    {
+        // handled something, look again
+    }
+    if (r == 0)
+    {
+        return false;       // incomplete TS-2000 command, wait for the rest
+    }
+#endif
+    return CatDriver_InterfaceBufferGetData(ft817.req,5) != 0;
+}
+
 static void CatDriver_HandleCommands()
 {
     uint8_t bc = 0;
@@ -1018,7 +1313,7 @@ static void CatDriver_HandleCommands()
 
     cat_driver_sync_data();
 
-    while (CatDriver_InterfaceBufferGetData(ft817.req,5))
+    while (CatDriver_FetchFt817Frame())
     {
 #ifdef DEBUG_FT817
         int debug_idx;
