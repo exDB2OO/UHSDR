@@ -14,7 +14,7 @@
 
 #define 	UHSDR_VER_MAJOR			"2"
 #define 	UHSDR_VER_MINOR			"12"
-#define 	UHSDR_VER_RELEASE		"3"     //DB2OO, 21-DEC-26
+#define 	UHSDR_VER_RELEASE		"3a"     //DB2OO, 22-DEC-26
 
 #define		UHSDR_BOOT_VERS			"5.0.4"
 

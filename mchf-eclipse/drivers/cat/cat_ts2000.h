@@ -28,6 +28,10 @@
  *   FT; FTn;       TX VFO (0 = A, 1 = B); FT != FR means split
  *   MD; MDn;       1 LSB, 2 USB, 3 CW, 4 FM, 5 AM, 6 FSK, 7 CW-R, 9 FSK-R
  *   IF;            38 byte status answer
+ *   PC; PCnnn;     output power in whole watts. The mcHF only has a few fixed power levels, so the
+ *                  value is mapped to the nearest level (set) and reported as whole watts (read),
+ *                  see the callbacks in cat_driver.c
+ *   RG; RGnnn;     RF gain 000...255, see the callbacks in cat_driver.c for what it controls
  *   TX; TX0; TX1;  PTT on
  *   RX; RX0;       PTT off
  * Everything else is answered with "?;"
@@ -55,6 +59,10 @@ typedef struct
     void     (*set_vfo_b)(bool vfo_b);   // makes the given VFO active
     bool     (*get_split)(void);
     void     (*set_split)(bool on);
+    int      (*get_rf_gain)(void);       // RF gain 0...255
+    void     (*set_rf_gain)(int rg);     // 0...255
+    int      (*get_power_w)(void);       // output power in whole watts
+    void     (*set_power_w)(int watts);  // request power, driver picks the nearest level
 } Ts2000_Ops;
 
 static inline size_t Ts2000_Put(char* out, size_t outmax, const char* s)
@@ -225,6 +233,46 @@ static inline size_t Ts2000_Process(const Ts2000_Ops* ops,
         else
         {
             retval = Ts2000_Error(out, outmax);
+        }
+    }
+    else if (c0 == 'P' && c1 == 'C')
+    {
+        if (plen == 0)
+        {
+            snprintf(buf, sizeof(buf), "PC%03d;", ops->get_power_w());
+            retval = Ts2000_Put(out, outmax, buf);
+        }
+        else
+        {
+            uint32_t w;
+            if (plen <= 3 && Ts2000_ParseDigits(par, plen, &w))
+            {
+                ops->set_power_w((int)w);
+            }
+            else
+            {
+                retval = Ts2000_Error(out, outmax);
+            }
+        }
+    }
+    else if (c0 == 'R' && c1 == 'G')
+    {
+        if (plen == 0)
+        {
+            snprintf(buf, sizeof(buf), "RG%03d;", ops->get_rf_gain());
+            retval = Ts2000_Put(out, outmax, buf);
+        }
+        else
+        {
+            uint32_t rg;
+            if (plen <= 3 && Ts2000_ParseDigits(par, plen, &rg) && rg <= 255)
+            {
+                ops->set_rf_gain((int)rg);
+            }
+            else
+            {
+                retval = Ts2000_Error(out, outmax);
+            }
         }
     }
     else if (c0 == 'T' && c1 == 'X')

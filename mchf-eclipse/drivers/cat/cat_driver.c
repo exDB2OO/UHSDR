@@ -20,6 +20,7 @@
 
 #include <stdio.h>
 #include "audio_driver.h"
+#include "audio_agc.h"
 #include "radio_management.h"
 #include "config_storage.h"
 #include "cat_ts2000.h"
@@ -1184,6 +1185,97 @@ static void CatDriver_Ts2000_SetSplit(bool on)
     UiDriver_SetSplitMode(on);
 }
 
+/**
+ * @brief nominal output power of a power level in mW, PA_LEVEL_FULL is stored as 0 in the table
+ */
+static int32_t CatDriver_Ts2000_LevelMilliWatt(uint32_t level)
+{
+    int32_t mw = mchf_power_levelsInfo.levels[level].mW;
+    return (mw == 0) ? mchf_pa.max_power : mw;
+}
+
+/**
+ * @brief power in whole watts. Fractions are cut off, so the lowest level (500 mW) is reported as 0,
+ * that keeps all levels distinguishable (mcHF: 0, 1, 2, 5, 10 W)
+ */
+static int CatDriver_Ts2000_GetPowerW(void)
+{
+    uint32_t level = (uint32_t)ts.power_level;
+    if (level >= mchf_power_levelsInfo.count)
+    {
+        level = 0;
+    }
+    return (int)(CatDriver_Ts2000_LevelMilliWatt(level) / 1000);
+}
+
+static void CatDriver_Ts2000_SetPowerW(int watts)
+{
+    // pick the power level which is nearest to the requested power
+    const int32_t wanted = (int32_t)watts * 1000;
+    uint32_t best = 0;
+    int32_t best_diff = INT32_MAX;
+    for (uint32_t i = 0; i < mchf_power_levelsInfo.count; i++)
+    {
+        int32_t diff = CatDriver_Ts2000_LevelMilliWatt(i) - wanted;
+        if (diff < 0)
+        {
+            diff = -diff;
+        }
+        if (diff < best_diff)
+        {
+            best_diff = diff;
+            best = i;
+        }
+    }
+    if (RadioManagement_SetPowerLevel(ts.band, (power_level_t)best))
+    {
+        UiDriver_UpdateDisplayAfterParamChange();
+    }
+}
+
+/*
+ * RG: the value of the RF gain encoder (encoder 2) is mapped to 0...255.
+ * Like on the radio itself this is
+ *   - the AGC threshold agc_wdsp_conf.thresh (-20...120 dB), i.e. the maximum AGC gain, in all modes but FM
+ *   - the squelch threshold ts.fm_sql_threshold (0...FM_SQUELCH_MAX) in FM
+ * a higher value always means a higher setting of the encoder
+ */
+#define CAT_RFGAIN_AGC_MIN  (-20)
+#define CAT_RFGAIN_AGC_MAX  (120)
+
+static int CatDriver_Ts2000_GetRfGain(void)
+{
+    int rg;
+    if (ts.dmod_mode != DEMOD_FM)
+    {
+        int t = agc_wdsp_conf.thresh;
+        t = (t < CAT_RFGAIN_AGC_MIN) ? CAT_RFGAIN_AGC_MIN : ((t > CAT_RFGAIN_AGC_MAX) ? CAT_RFGAIN_AGC_MAX : t);
+        const int span = CAT_RFGAIN_AGC_MAX - CAT_RFGAIN_AGC_MIN;
+        rg = ((t - CAT_RFGAIN_AGC_MIN) * 255 + span / 2) / span;
+    }
+    else
+    {
+        rg = ((int)ts.fm_sql_threshold * 255 + FM_SQUELCH_MAX / 2) / FM_SQUELCH_MAX;
+    }
+    return (rg > 255) ? 255 : rg;
+}
+
+static void CatDriver_Ts2000_SetRfGain(int rg)
+{
+    rg = (rg < 0) ? 0 : ((rg > 255) ? 255 : rg);
+    if (ts.dmod_mode != DEMOD_FM)
+    {
+        const int span = CAT_RFGAIN_AGC_MAX - CAT_RFGAIN_AGC_MIN;
+        agc_wdsp_conf.thresh = CAT_RFGAIN_AGC_MIN + (rg * span + 127) / 255;
+        AudioDriver_AgcWdsp_Set();                  // same as the encoder does
+    }
+    else
+    {
+        ts.fm_sql_threshold = (uint8_t)((rg * FM_SQUELCH_MAX + 127) / 255);
+    }
+    UiDriver_RefreshEncoderDisplay();               // the value is shown in the encoder box
+}
+
 static const Ts2000_Ops ts2000_ops =
 {
     .get_freq_hz = CatDriver_Ts2000_GetFreqHz,
@@ -1196,6 +1288,10 @@ static const Ts2000_Ops ts2000_ops =
     .set_vfo_b   = CatDriver_Ts2000_SetVfoB,
     .get_split   = CatDriver_Ts2000_GetSplit,
     .set_split   = CatDriver_Ts2000_SetSplit,
+    .get_rf_gain = CatDriver_Ts2000_GetRfGain,
+    .set_rf_gain = CatDriver_Ts2000_SetRfGain,
+    .get_power_w = CatDriver_Ts2000_GetPowerW,
+    .set_power_w = CatDriver_Ts2000_SetPowerW,
 };
 
 /**
